@@ -1,0 +1,354 @@
+import React, { useState, useEffect, useRef, useLayoutEffect } from 'react';
+import { Download, Play, Pause } from 'lucide-react';
+
+// ----------------------------------------------------------------------
+// 预设经典配色方案 (25色完美网格，包含海派经典、基础黑白与纯黄)
+// ----------------------------------------------------------------------
+const PRESET_COLORS = [
+  '#C5A36A', '#040A06', '#1D2B44', '#A1EAFB', '#163234',
+  '#2F5D62', '#A1B1B4', '#284E2A', '#BFD127', '#5C430D',
+  '#B1A67A', '#F9E6B5', '#FFE600', '#B87C10', '#E85A1D',
+  '#E20A17', '#F4A7C1', '#3B2961', '#D400B6', '#DBA9D6',
+  '#E5E5E5', '#888888', '#4A4A4A', '#000000', '#FFFFFF'
+];
+
+// ----------------------------------------------------------------------
+// 全局样式配置
+// ----------------------------------------------------------------------
+const GlobalStyles = ({ bgColor, fontColor }) => (
+  <style dangerouslySetInnerHTML={{__html: `
+    @import url('https://fonts.googleapis.com/css2?family=ZCOOL+XiaoWei&family=Noto+Serif+SC:wght@300;600&display=swap');
+    
+    @font-face {
+      font-family: 'UserShanghaiModeng';
+      src: url('uploaded:ShanghaiModeng.otf') format('opentype');
+      font-weight: normal;
+      font-style: normal;
+    }
+
+    :root {
+      --primary-gold: ${fontColor};
+      --deep-forest: ${bgColor};
+      --shoujin-font: 'ZCOOL XiaoWei', serif;
+      --modern-font: 'UserShanghaiModeng', var(--shoujin-font);
+    }
+
+    body {
+      background-color: var(--deep-forest);
+      color: #F0F4EF;
+      font-family: var(--shoujin-font);
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      transition: background-color 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .custom-scrollbar::-webkit-scrollbar {
+      height: 4px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: rgba(255, 255, 255, 0.05);
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.2);
+      border-radius: 10px;
+    }
+
+    input[type=range] {
+      -webkit-appearance: none;
+      width: 45px; 
+      background: transparent;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      height: 10px;
+      width: 10px;
+      border-radius: 50%;
+      background: var(--primary-gold);
+      cursor: pointer;
+      margin-top: -4px;
+      box-shadow: 0 0 10px rgba(0,0,0,0.5);
+    }
+    input[type=range]::-webkit-slider-runnable-track {
+      width: 100%;
+      height: 1.5px;
+      cursor: pointer;
+      background: rgba(255, 255, 255, 0.15);
+    }
+
+    .art-logo-effect {
+      filter: url(#organic-breath-filter);
+    }
+
+    /* 常驻延伸线样式 */
+    .permanent-stream-line::before, .permanent-stream-line::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      height: 1px;
+      width: 200vw;
+      background: var(--primary-gold);
+      opacity: 0.15;
+      z-index: -1;
+      transform: translateY(-50%);
+      transition: background-color 0.5s ease;
+    }
+    .permanent-stream-line::before { right: 98%; }
+    .permanent-stream-line::after { left: 98%; }
+  `}} />
+);
+
+const MiniSlider = ({ label, value, onChange, min = 0, max = 100, step = 1 }) => (
+  <div className="flex items-center gap-1.5 px-3 border-r border-white/5 last:border-none shrink-0">
+    <span className="text-[10px] font-shoujin text-white/50 whitespace-nowrap">{label}</span>
+    <input 
+      type="range" 
+      min={min} max={max} step={step}
+      value={value} 
+      onChange={(e) => onChange(parseFloat(e.target.value))}
+    />
+    <span className="text-[9px] font-mono text-white/20 w-5 tabular-nums text-right">
+      {typeof value === 'number' ? value.toFixed(1) : value}
+    </span>
+  </div>
+);
+
+// 固定色板选择组件
+const PalettePicker = ({ label, value, onChange }) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const containerRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  return (
+    <div ref={containerRef} className="flex flex-col items-center gap-1 px-4 border-r border-white/5 relative">
+      <span className="text-[10px] font-shoujin text-white/40 select-none">{label}</span>
+      <button 
+        onClick={() => setIsOpen(!isOpen)}
+        className="w-12 h-5 rounded-full border border-white/10 hover:border-white/30 transition-all shadow-inner"
+        style={{ backgroundColor: value }}
+      />
+      
+      {isOpen && (
+        <div className="absolute bottom-[calc(100%+16px)] left-1/2 -translate-x-1/2 bg-white rounded-xl p-3 shadow-2xl z-[200] w-[180px] border border-black/5">
+          <div className="grid grid-cols-5 gap-2">
+            {PRESET_COLORS.map((color, i) => (
+              <button
+                key={i}
+                onClick={() => {
+                  onChange(color);
+                  setIsOpen(false); // 选中后自动收起
+                }}
+                className={`w-full aspect-square rounded-full border transition-transform hover:scale-110 ${color === value ? 'ring-2 ring-offset-1 ring-black/20' : 'border-black/5'}`}
+                style={{ backgroundColor: color }}
+              />
+            ))}
+          </div>
+          {/* 底部指示箭头 */}
+          <div className="absolute top-full left-1/2 -translate-x-1/2 border-[8px] border-transparent border-t-white" />
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default function App() {
+  const [text, setText] = useState('The Cradle of HaiPai Culture');
+  
+  // 默认参数数值
+  const [thickness, setThickness] = useState(1.0); // 河宽
+  const [diffusion, setDiffusion] = useState(20);  // 交融
+  const [turbulence, setTurbulence] = useState(15); // 波纹
+  const [bends, setBends] = useState(6);           // 湍流
+  
+  const [isFlowing, setIsFlowing] = useState(true); 
+  
+  // 初始颜色
+  const [fontColor, setFontColor] = useState('#C5A36A');
+  const [bgColor, setBgColor] = useState('#040A06');
+  
+  const [time, setTime] = useState(0);
+  const [contentWidth, setContentWidth] = useState(0); 
+  const textRef = useRef(null);
+  const containerRef = useRef(null);
+  const requestRef = useRef();
+
+  useLayoutEffect(() => {
+    if (textRef.current) {
+      const updateWidth = () => {
+        setContentWidth(textRef.current.offsetWidth);
+      };
+      updateWidth();
+      const observer = new ResizeObserver(updateWidth);
+      observer.observe(textRef.current);
+      return () => observer.disconnect();
+    }
+  }, [text]);
+
+  const animate = () => {
+    if (isFlowing) {
+      setTime(prev => prev + 0.003); 
+    }
+    requestRef.current = requestAnimationFrame(animate);
+  };
+
+  useEffect(() => {
+    requestRef.current = requestAnimationFrame(animate);
+    return () => cancelAnimationFrame(requestRef.current);
+  }, [isFlowing]);
+
+  const handleInputChange = (e) => {
+    let val = e.target.value.replace(/\s{2,}/g, ' ').replace(/^\s/, '');
+    setText(val);
+  };
+
+  const calculateFontSize = () => {
+    const charCount = text.length || 1;
+    const scaleFactor = Math.pow(charCount, -0.42) * 1.5;
+    return `clamp(1.5rem, ${38 * scaleFactor}vw, 15vh)`;
+  };
+
+  const handleExportPNG = async () => {
+    if (!containerRef.current) return;
+    try {
+      console.log("准备导出 PNG，颜色配置：", { fontColor, bgColor });
+    } catch (err) {
+      console.error("导出失败", err);
+    }
+  };
+
+  return (
+    <div className="flex flex-col h-screen overflow-hidden transition-colors duration-700" style={{ backgroundColor: bgColor }}>
+      <GlobalStyles bgColor={bgColor} fontColor={fontColor} />
+      
+      <div className="flex-grow relative flex items-center justify-center p-4 overflow-hidden">
+        {/* 顶部标题装饰 */}
+        <div className="absolute top-6 left-6 md:top-10 md:left-10 flex items-center gap-5 opacity-60 z-10 select-none">
+          <div className="text-base md:text-lg tracking-[0.3em] font-shoujin transition-colors duration-500" style={{ color: fontColor }}>海派文化之源</div>
+          <div className="hidden sm:block text-[8px] font-serif tracking-[0.2em] uppercase pt-1 border-l pl-5 leading-none transition-all duration-500" style={{ color: fontColor, borderColor: `${fontColor}4D` }}>
+            The Cradle of<br/>HaiPai Culture
+          </div>
+        </div>
+
+        {/* 背景星点纹理 */}
+        <div className="absolute inset-0 opacity-[0.04] pointer-events-none" 
+          style={{ backgroundImage: `radial-gradient(${fontColor} 0.5px, transparent 0.5px)`, backgroundSize: '32px 32px' }}
+        ></div>
+
+        <div ref={containerRef} className="relative flex items-center justify-center w-full h-full">
+          <svg className="absolute inset-0 w-full h-full pointer-events-none overflow-visible">
+            <defs>
+              <filter id="organic-breath-filter" x="-50%" y="-50%" width="200%" height="200%">
+                <feTurbulence 
+                  type="fractalNoise" 
+                  baseFrequency={`${0.005 + (bends * 0.0008) + Math.sin(time) * 0.0005} ${0.015 + (turbulence * 0.001) + Math.cos(time * 0.8) * 0.0008}`}
+                  numOctaves="2" 
+                  seed="42" 
+                  result="noise"
+                />
+                <feMorphology in="SourceGraphic" operator="dilate" radius={thickness > 0 ? thickness * 1.5 : 0.1} result="thickened"/>
+                <feDisplacementMap in="thickened" in2="noise" scale={10 + (turbulence * 2) + (bends * 2.5) + Math.sin(time * 0.5) * 15} xChannelSelector="R" yChannelSelector="G" result="displaced"/>
+                <feGaussianBlur in="displaced" stdDeviation={(diffusion / 12)} result="smoothed" />
+                <feComponentTransfer in="smoothed" result="organic-edge">
+                  <feFuncA type="linear" slope="26" intercept="-12"/>
+                </feComponentTransfer>
+              </filter>
+            </defs>
+          </svg>
+
+          <div className="art-logo-effect w-full h-full flex flex-col items-center justify-center p-8 md:p-12 overflow-visible relative">
+            <div 
+              ref={textRef}
+              className="font-modern text-center whitespace-normal break-words relative leading-[0.85] z-20 inline-block permanent-stream-line transition-colors duration-500"
+              style={{ 
+                color: fontColor,
+                fontSize: calculateFontSize(),
+                letterSpacing: '0.04em',
+                fontWeight: '600',
+                textShadow: thickness > 0.4 ? `0 0 ${thickness * 5}px ${fontColor}26` : 'none',
+                transform: `translateY(${Math.sin(time * 0.5) * 5}px)`
+              }}
+            >
+              {text}
+            </div>
+
+            {/* 动态脉络 */}
+            <div 
+              className="absolute z-10 pointer-events-none transition-all duration-700 ease-in-out"
+              style={{
+                height: `${Math.max(3, 4 + thickness * 12)}px`,
+                backgroundColor: fontColor,
+                top: '52%',
+                opacity: 0.6,
+                borderRadius: '100px',
+                width: `${contentWidth * 1.15}px`,
+                transform: `translateX(${Math.sin(time * 0.4) * 15}px)`,
+                filter: thickness < 0.2 ? 'blur(0.8px)' : 'blur(0.4px)'
+              }}
+            ></div>
+          </div>
+        </div>
+      </div>
+
+      <footer className="flex-shrink-0 h-20 border-t border-white/10 bg-black/40 backdrop-blur-md flex items-center px-4 md:px-6 overflow-visible z-[100]">
+        <div className="flex items-center w-full max-w-full gap-2 md:gap-4">
+          
+          <div className="flex-shrink-1 min-w-[120px] md:min-w-[180px] pr-2 md:pr-4 border-r border-white/5">
+            <input 
+              type="text"
+              maxLength={30}
+              value={text} 
+              onChange={handleInputChange}
+              className="bg-white/5 border border-white/10 rounded-sm px-3 py-1.5 text-[12px] text-white font-shoujin w-full focus:outline-none focus:border-white/30 transition-all placeholder-white/20"
+              placeholder="输入内容"
+            />
+          </div>
+
+          <div className="flex items-center flex-grow overflow-x-auto no-scrollbar custom-scrollbar min-w-0">
+            <MiniSlider label="河宽" value={thickness} onChange={setThickness} min={-0.1} max={2.0} step={0.05} />
+            <MiniSlider label="交融" value={diffusion} onChange={setDiffusion} min={0} max={40} />
+            <MiniSlider label="波纹" value={turbulence} onChange={setTurbulence} min={0} max={30} />
+            <MiniSlider label="湍流" value={bends} onChange={setBends} min={0} max={12} />
+          </div>
+
+          {/* 固定预设色板选择器 */}
+          <div className="flex items-center shrink-0">
+            <PalettePicker label="水" value={fontColor} onChange={setFontColor} />
+            <PalettePicker label="河岸" value={bgColor} onChange={setBgColor} />
+          </div>
+
+          <div className="flex items-center gap-2 md:gap-4 pl-2 md:pl-4 flex-shrink-0 ml-auto">
+            <button 
+              onClick={() => setIsFlowing(!isFlowing)}
+              className={`p-2.5 rounded-full border transition-all ${isFlowing ? 'border-white text-white' : 'border-white/10 text-white/20'}`}
+            >
+              {isFlowing ? <Pause size={14} /> : <Play size={14} />}
+            </button>
+
+            {/* 动态随水岸颜色变化的导出按钮 */}
+            <button 
+              onClick={handleExportPNG}
+              className="flex items-center gap-2 px-6 h-9 rounded-sm text-[11px] font-bold font-shoujin transition-all uppercase tracking-widest hover:opacity-90 active:scale-95"
+              style={{
+                backgroundColor: fontColor,
+                color: bgColor,
+                boxShadow: `0 4px 14px 0 ${fontColor}40`
+              }}
+            >
+              <Download size={12} />
+              <span>拓印</span>
+            </button>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}
